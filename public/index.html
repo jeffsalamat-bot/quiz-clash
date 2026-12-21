@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#2b1055" />
+  <meta name="description" content="Quiz Clash - a live multiplayer party quiz game." />
+  <title>Quiz Clash - Live Party Quiz</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎉</text></svg>" />
+  <link rel="stylesheet" href="/css/styles.css" />
+</head>
+<body>
+  <div id="bg-layer" class="bg-layer bg-confetti-fiesta" aria-hidden="true"></div>
+  <div id="bg-overlay" class="bg-overlay" aria-hidden="true"></div>
+
+  <header id="topbar" class="topbar hidden">
+    <div class="brand" data-action="go-home" role="button" tabindex="0">🎉 Quiz Clash</div>
+    <div class="topbar-right">
+      <span id="topbar-pin" class="pin-chip hidden"></span>
+      <div id="audio-controls" class="audio-controls hidden">
+        <label class="sr-only" for="music-select">Music track</label>
+        <select id="music-select" title="Background music">
+          <option value="lobby">🎵 Lobby Groove</option>
+          <option value="frenzy">🎵 Quiz Frenzy</option>
+          <option value="chill">🎵 Chill Celebration</option>
+          <option value="off">🔇 Music Off</option>
+        </select>
+        <input id="volume-slider" type="range" min="0" max="100" value="70" title="Volume" aria-label="Volume" />
+        <button id="mute-btn" class="icon-btn" title="Mute / unmute" aria-label="Mute or unmute">🔊</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="app" class="app" aria-live="polite"></main>
+
+  <div id="toasts" class="toasts" aria-live="assertive"></div>
+  <div id="modal-root"></div>
+  <canvas id="confetti-canvas" class="confetti-canvas" aria-hidden="true"></canvas>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/js/audio.js"></script>
+  <script src="/js/quizzes.js"></script>
+  <script src="/js/backgrounds.js"></script>
+  <script src="/js/app.js"></script>
+</body>
+</html>
