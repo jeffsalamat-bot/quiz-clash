@@ -93,6 +93,7 @@
   const musicSelect = document.getElementById('music-select');
   const volumeSlider = document.getElementById('volume-slider');
   const muteBtn = document.getElementById('mute-btn');
+  let landingPreview = false;
 
   function syncAudioUI() {
     const st = Audio.getState();
@@ -100,7 +101,18 @@
     volumeSlider.value = Math.round(st.volume * 100);
     muteBtn.textContent = st.muted || st.volume === 0 ? '🔇' : '🔊';
   }
-  musicSelect.addEventListener('change', () => { Audio.unlock(); Audio.setTrack(musicSelect.value); });
+  musicSelect.addEventListener('change', () => {
+    // Read the choice first: unlock() notifies listeners, which re-sync the dropdown to the old value.
+    const choice = musicSelect.value;
+    Audio.unlock();
+    Audio.setTrack(choice);
+    // Explicit interaction with the music dropdown on the landing screen: preview the chosen track
+    // (music stays off on the initial landing load so phones opening the link don't blast sound).
+    if (S.screen === 'landing' && S.role !== 'player') {
+      landingPreview = choice !== 'off';
+      Audio.setMusicEnabled(landingPreview);
+    }
+  });
   volumeSlider.addEventListener('input', () => { Audio.unlock(); Audio.setVolume(Number(volumeSlider.value) / 100); if (Audio.muted && Number(volumeSlider.value) > 0) Audio.setMuted(false); });
   muteBtn.addEventListener('click', () => { Audio.unlock(); Audio.toggleMute(); });
   Audio.onChange(syncAudioUI);
@@ -146,7 +158,8 @@
     stopConfetti();
     Audio.setSpeedUp(false);
     Audio.setMusicEnabled(false);
-    if (Audio.track !== 'off' && Audio.track !== 'lobby') Audio.setTrack('lobby');
+    landingPreview = false;
+    Audio.setPhaseTrack('lobby');
     setBackground(BG.DEFAULT);
     history.replaceState(null, '', '/');
     render();
@@ -238,9 +251,13 @@
     // music selection by phase (host drives music; players can opt-in)
     if (isHost) {
       Audio.setMusicEnabled(true);
-      if (st.state === 'lobby' && Audio.track !== 'lobby' && Audio.track !== 'off') Audio.setTrack('lobby');
-      if (['getready', 'question', 'reveal', 'leaderboard'].includes(st.state) && Audio.track !== 'frenzy' && Audio.track !== 'off') Audio.setTrack('frenzy');
-      if (st.state === 'podium' && Audio.track !== 'chill' && Audio.track !== 'off') Audio.setTrack('chill');
+      // In Auto mode the engine follows these phase tracks; a manually locked track (or Off) is kept.
+      if (st.state === 'lobby') Audio.setPhaseTrack('lobby');
+      else if (['getready', 'question', 'reveal', 'leaderboard'].includes(st.state)) {
+        const dbl = st.state === 'question' && st.question && st.question.pointsMode === 'double';
+        Audio.setPhaseTrack(dbl ? 'suspense' : 'frenzy');
+      } else if (st.state === 'podium') Audio.setPhaseTrack('chill');
+      else Audio.setPhaseTrack('lobby');
     }
     Audio.setSpeedUp(false);
 
@@ -1341,7 +1358,7 @@
 
     switch (action) {
       case 'goto-join': S.screen = 'join'; S.joinError = ''; render(); break;
-      case 'goto-studio': S.screen = 'studio'; Audio.unlock(); Audio.setMusicEnabled(true); S.quizzes = Store.load(); render(); break;
+      case 'goto-studio': S.screen = 'studio'; landingPreview = false; Audio.unlock(); Audio.setPhaseTrack('lobby'); Audio.setMusicEnabled(true); S.quizzes = Store.load(); render(); break;
       case 'go-landing': goHome(); break;
       case 'closed-home':
         S.closedMessage = null; S.kicked = false; S.hostReplaced = false;
@@ -1456,7 +1473,8 @@
         S.role = null; S.game = null; S.pin = null; S.hostToken = null;
         S.screen = 'studio';
         stopConfetti();
-        Audio.setTrack('lobby');
+        Audio.setPhaseTrack('lobby');
+        Audio.setMusicEnabled(true);
         render();
         break;
       }
@@ -1466,6 +1484,7 @@
         ssDel('quizclash.host');
         S.role = null; S.game = null; S.pin = null; S.hostToken = null;
         S.screen = 'studio';
+        Audio.setPhaseTrack('lobby');
         render();
         break;
       }
