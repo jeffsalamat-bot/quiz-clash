@@ -54,6 +54,19 @@ function validateBackground(bg) {
   return fallback;
 }
 
+const MAX_QUESTION_IMAGE_LENGTH = 600 * 1024; // 600 KB of data URL text
+const HTTP_URL_RE = /^https?:\/\/[^\s"'<>]+$/i;
+
+/** Optional question photo: '' when absent/invalid; otherwise an http(s) URL or a data:image/... URL. */
+function validateQuestionImage(value) {
+  if (typeof value !== 'string') return '';
+  const src = value.trim();
+  if (!src) return '';
+  if (HTTP_URL_RE.test(src) && src.length <= 2048) return src;
+  if (DATA_IMAGE_RE.test(src) && src.length <= MAX_QUESTION_IMAGE_LENGTH) return src;
+  return '';
+}
+
 function validateQuiz(input) {
   if (!input || typeof input !== 'object') throw new GameError('Quiz is missing.', 'INVALID_QUIZ');
   const title = cleanString(input.title, 60) || 'Untitled Quiz';
@@ -86,7 +99,8 @@ function validateQuiz(input) {
     }
     const timeLimit = TIME_LIMITS.includes(Number(q.timeLimit)) ? Number(q.timeLimit) : 20;
     const pointsMode = q.pointsMode === 'double' ? 'double' : 'standard';
-    return { type, text, options, correctIndex, timeLimit, pointsMode };
+    const image = validateQuestionImage(q.image != null ? q.image : q.imageUrl);
+    return { type, text, options, correctIndex, timeLimit, pointsMode, image };
   });
   return { title, questions, background: validateBackground(input.background) };
 }
@@ -635,6 +649,7 @@ class GameManager {
       options: q.options,
       timeLimit: q.timeLimit,
       pointsMode: q.pointsMode,
+      image: q.image || '',
       startedAt: room.questionStartedAt,
       endsAt: room.questionEndsAt,
     };
@@ -692,6 +707,7 @@ class GameManager {
         endsAt: q.endsAt,
         text: room.settings.showQuestionOnPlayers ? q.text : undefined,
         optionTexts: room.settings.showQuestionOnPlayers && q.type === 'mc' ? q.options : undefined,
+        image: room.settings.showQuestionOnPlayers ? (q.image || '') : undefined,
       };
     }
     if (room.state === 'question') {
@@ -753,6 +769,7 @@ module.exports = {
   rankPlayers,
   validateQuiz,
   validateBackground,
+  validateQuestionImage,
   TIME_LIMITS,
   PRESET_BACKGROUNDS,
   AVATARS,

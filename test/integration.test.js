@@ -328,3 +328,54 @@ test('question timer expires automatically and ends in reveal', async () => {
     server.close();
   }
 });
+
+test('per-question photos: delivered to host and players, hidden when showQuestionOnPlayers is off, large quizzes accepted', async () => {
+  const { server, io } = createApp({ getReadyMs: 100 });
+  await new Promise((r) => server.listen(0, r));
+  const url = 'http://localhost:' + server.address().port;
+  const clients = [];
+  try {
+    assert.equal(io.engine.opts.maxHttpBufferSize, 10 * 1024 * 1024);
+    const host = await connect(url); clients.push(host);
+    // ~150 KB data URL photo per question x 20 questions (> old 2 MB? no, but well above tiny payloads); plus unsafe one
+    const bigPhoto = 'data:image/jpeg;base64,' + 'A'.repeat(150 * 1024);
+    const questions = [];
+    for (let i = 0; i < 20; i++) {
+      questions.push({ type: 'mc', text: 'Photo Q' + i, options: ['A', 'B'], correctIndex: 0, timeLimit: 20, image: bigPhoto });
+    }
+    questions[0].image = 'https://example.com/party.jpg';
+    questions[1].image = 'javascript:alert(1)';
+    const created = await emit(host, 'host:create', { quiz: { title: 'Photos', questions } });
+    assert.equal(created.ok, true, created.error);
+    const p = await connect(url); clients.push(p);
+    assert.equal((await emit(p, 'player:join', { pin: created.pin, nickname: 'Pic' })).ok, true);
+    await emit(host, 'host:settings', { showQuestionOnPlayers: true });
+    await emit(host, 'host:start');
+    let hq = await waitFor(host, (s) => s.state === 'question' && s.question.index === 0, 'host Q1');
+    assert.equal(hq.question.image, 'https://example.com/party.jpg');
+    let pq = await waitFor(p, (s) => s.state === 'question' && s.question.index === 0, 'player Q1');
+    assert.equal(pq.question.image, 'https://example.com/party.jpg');
+    await emit(host, 'host:skip');
+    const rev = await waitFor(host, (s) => s.state === 'reveal' && s.question.index === 0, 'reveal Q1');
+    assert.equal(rev.question.image, 'https://example.com/party.jpg');
+
+    await emit(host, 'host:next'); // leaderboard
+    await emit(host, 'host:next'); // getready Q2
+    hq = await waitFor(host, (s) => s.state === 'question' && s.question.index === 1, 'host Q2');
+    assert.equal(hq.question.image, ''); // javascript: stripped
+    await emit(host, 'host:skip');
+    await waitFor(host, (s) => s.state === 'reveal' && s.question.index === 1, 'reveal Q2');
+
+    await emit(host, 'host:settings', { showQuestionOnPlayers: false });
+    await emit(host, 'host:next');
+    await emit(host, 'host:next');
+    hq = await waitFor(host, (s) => s.state === 'question' && s.question.index === 2, 'host Q3');
+    assert.equal(hq.question.image, bigPhoto);
+    pq = await waitFor(p, (s) => s.state === 'question' && s.question.index === 2, 'player Q3');
+    assert.equal(pq.question.image, undefined);
+  } finally {
+    clients.forEach((c) => c.close());
+    io.close();
+    server.close();
+  }
+});

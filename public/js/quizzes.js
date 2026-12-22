@@ -68,7 +68,17 @@
     if (!Number.isInteger(correctIndex) || correctIndex < 0 || correctIndex >= options.length) correctIndex = 0;
     const timeLimit = TIME_LIMITS.includes(Number(q.timeLimit)) ? Number(q.timeLimit) : 20;
     const pointsMode = q.pointsMode === 'double' || Number(q.points) === 2000 ? 'double' : 'standard';
-    return { type, text, options, correctIndex, timeLimit, pointsMode };
+    return { type, text, options, correctIndex, timeLimit, pointsMode, image: normalizeImage(q.image != null ? q.image : q.imageUrl) };
+  }
+
+  /** Optional per-question photo: '' (none), http(s) URL, or data:image/... data URL. Anything else is dropped. */
+  function normalizeImage(src) {
+    if (typeof src !== 'string') return '';
+    const v = src.trim();
+    if (!v) return '';
+    if (/^https?:\/\/[^\s"'<>]+$/i.test(v) && v.length <= 2048) return v;
+    if (/^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(v) && v.length <= 600 * 1024) return v;
+    return '';
   }
 
   function normalizeBackground(bg) {
@@ -112,15 +122,25 @@
     }
   }
 
+  let lastSaveError = null; // null | 'quota' | 'error'
+
+  function isQuotaError(err) {
+    return !!err && (err.name === 'QuotaExceededError' || err.name === 'NS_ERROR_DOM_QUOTA_REACHED' || err.code === 22 || err.code === 1014);
+  }
+
   function save(quizzes) {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(quizzes));
+      lastSaveError = null;
       return true;
     } catch (err) {
       console.warn('Could not save quizzes', err);
+      lastSaveError = isQuotaError(err) ? 'quota' : 'error';
       return false;
     }
   }
+
+  function getLastSaveError() { return lastSaveError; }
 
   function newQuiz() {
     return normalizeQuiz({
@@ -133,9 +153,9 @@
 
   function newQuestion(type) {
     if (type === 'tf') {
-      return { type: 'tf', text: '', options: ['True', 'False'], correctIndex: 0, timeLimit: 20, pointsMode: 'standard' };
+      return { type: 'tf', text: '', options: ['True', 'False'], correctIndex: 0, timeLimit: 20, pointsMode: 'standard', image: '' };
     }
-    return { type: 'mc', text: '', options: ['', '', '', ''], correctIndex: 0, timeLimit: 20, pointsMode: 'standard' };
+    return { type: 'mc', text: '', options: ['', '', '', ''], correctIndex: 0, timeLimit: 20, pointsMode: 'standard', image: '' };
   }
 
   function validateForPlay(quiz) {
@@ -191,7 +211,7 @@
   }
 
   window.QuizStore = {
-    TIME_LIMITS, STARTER_QUIZZES, load, save, uid, clone, newQuiz, newQuestion,
-    normalizeQuiz, validateForPlay, exportPayload, parseImport, restoreStarters,
+    TIME_LIMITS, STARTER_QUIZZES, load, save, getLastSaveError, uid, clone, newQuiz, newQuestion,
+    normalizeQuiz, normalizeImage, validateForPlay, exportPayload, parseImport, restoreStarters,
   };
 })();

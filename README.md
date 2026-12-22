@@ -13,6 +13,7 @@ Built with Node.js, Express and Socket.IO, plus a plain HTML/CSS/JS frontend. Th
   - Multiple Choice questions (2 to 4 answers, pick the correct one) and True / False questions.
   - Per-question time limit (10, 15, 20, 30, 45 or 60 seconds) and points (Standard 1000 or Double 2000).
   - Move questions up or down, and delete questions.
+  - Optional **Question Photo** per question: upload a photo (resized to max 960px and compressed in the browser) or paste an image URL, with a live preview and **Remove Photo**. Questions with a photo show a 🖼️ badge. Photos appear on the host screen and, when "Show question text on player phones" is on, on player phones. Photos are included in exported JSON files.
   - Quizzes are saved in the browser (`localStorage`). Use **Export** / **Export All (.json)** and **Import (.json)** to back them up or move them to another device. This matters on Render's free tier, where server storage is not kept between restarts.
   - Two starter quizzes are included: **Birthday Bash Trivia** and **Party Icebreaker**.
 - **Backgrounds**

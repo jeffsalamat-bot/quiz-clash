@@ -313,3 +313,64 @@ test('automatic timers advance getready -> question -> reveal', async () => {
   gm.closeRoom(room.pin, room.hostToken);
   assert.equal(gm.rooms.size, 0);
 });
+
+// ---- Per-question photos ----
+const PNG_DATA = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+
+test('question images: valid http(s)/data images kept, unsafe or oversized ones stripped', () => {
+  const { validateQuestionImage } = require('../src/gameManager');
+  assert.equal(validateQuestionImage('https://example.com/photo.jpg'), 'https://example.com/photo.jpg');
+  assert.equal(validateQuestionImage('http://example.com/a.png'), 'http://example.com/a.png');
+  assert.equal(validateQuestionImage(PNG_DATA), PNG_DATA);
+  assert.equal(validateQuestionImage(''), '');
+  assert.equal(validateQuestionImage(undefined), '');
+  assert.equal(validateQuestionImage('javascript:alert(1)'), '');
+  assert.equal(validateQuestionImage('  JavaScript:alert(1)'), '');
+  assert.equal(validateQuestionImage('data:text/html;base64,PHNjcmlwdD4='), '');
+  assert.equal(validateQuestionImage('data:image/svg+xml;base64,PHN2Zz4='), '');
+  assert.equal(validateQuestionImage('ftp://example.com/a.png'), '');
+  assert.equal(validateQuestionImage('data:image/jpeg;base64,' + 'A'.repeat(600 * 1024)), '');
+
+  const quiz = sampleQuiz();
+  quiz.questions[0].image = 'https://example.com/q1.jpg';
+  quiz.questions[1].image = PNG_DATA;
+  quiz.questions[2].image = 'javascript:alert(1)';
+  const v = validateQuiz(quiz);
+  assert.equal(v.questions[0].image, 'https://example.com/q1.jpg');
+  assert.equal(v.questions[1].image, PNG_DATA);
+  assert.equal(v.questions[2].image, '');
+  // backward compatible: quizzes without image get ''
+  assert.ok(validateQuiz(sampleQuiz()).questions.every((q) => q.image === ''));
+});
+
+test('question images reach the host in question/reveal and players only when showQuestionOnPlayers is on', () => {
+  const t = setup();
+  const { gm } = t;
+  const quiz = sampleQuiz();
+  quiz.questions[0].image = 'https://example.com/q1.jpg';
+  const room = gm.createRoom({ quiz });
+  const [a] = addPlayers(gm, room, ['Alice']);
+  gm.startGame(room.pin, room.hostToken);
+  toQuestion(gm, room);
+  assert.equal(gm.getHostView(room).question.image, 'https://example.com/q1.jpg');
+  assert.equal(gm.getPlayerView(room, a.id).question.image, 'https://example.com/q1.jpg');
+
+  gm.updateSettings(room.pin, room.hostToken, { showQuestionOnPlayers: false });
+  const hidden = gm.getPlayerView(room, a.id).question;
+  assert.equal(hidden.image, undefined);
+  assert.equal(hidden.text, undefined);
+  assert.equal(gm.getHostView(room).question.image, 'https://example.com/q1.jpg');
+
+  gm.updateSettings(room.pin, room.hostToken, { showQuestionOnPlayers: true });
+  assert.equal(gm.getPlayerView(room, a.id).question.image, 'https://example.com/q1.jpg');
+
+  gm.next(room.pin, room.hostToken); // -> reveal
+  assert.equal(room.state, 'reveal');
+  assert.equal(gm.getHostView(room).question.image, 'https://example.com/q1.jpg');
+
+  // question without a photo reports ''
+  gm.next(room.pin, room.hostToken); // leaderboard
+  gm.next(room.pin, room.hostToken); // getready Q2
+  toQuestion(gm, room);
+  assert.equal(gm.getHostView(room).question.image, '');
+});

@@ -469,7 +469,15 @@
 
   // ---------- Studio ----------
   function saveQuizzes() {
-    if (!Store.save(S.quizzes)) toast('Could not save to browser storage. Export your quizzes to keep them!', 'error');
+    const ok = Store.save(S.quizzes);
+    if (!ok) {
+      if (Store.getLastSaveError && Store.getLastSaveError() === 'quota') {
+        toast('Your browser storage is full, so this quiz could not be saved. Remove some question photos (or use image URLs), delete unused quizzes, or export a backup first.', 'error');
+      } else {
+        toast('Could not save to browser storage. Export your quizzes to keep them!', 'error');
+      }
+    }
+    return ok;
   }
 
   function quizThumb(q) {
@@ -655,6 +663,36 @@
     void getCurrent;
   }
 
+  function questionPhotoHtml(q) {
+    const img = Store.normalizeImage(q.image);
+    const url = /^https?:/i.test(img) ? img : '';
+    return `
+      <div class="q-photo-editor">
+        <div class="q-photo-head"><label>🖼️ Question Photo <span class="muted">(optional)</span></label></div>
+        <div class="q-photo-body">
+          <div class="q-photo-preview ${img ? '' : 'empty'}" id="q-photo-preview">
+            ${img ? `<img src="${esc(img)}" alt="Question photo preview" />` : '<span class="muted">No photo</span>'}
+          </div>
+          <div class="q-photo-controls">
+            <div class="field">
+              <label for="q-photo-file">📁 Upload Photo</label>
+              <input type="file" id="q-photo-file" accept="image/*" />
+            </div>
+            <div class="field">
+              <label for="q-photo-url">🔗 Or paste an Image URL</label>
+              <div class="q-photo-url-row">
+                <input class="input" type="url" id="q-photo-url" placeholder="https://…" value="${esc(url)}" />
+                <button class="btn btn-sm" type="button" data-action="q-photo-url">Use URL</button>
+              </div>
+            </div>
+            ${img ? `<div><button class="btn btn-sm" type="button" data-action="q-photo-remove">🗑 Remove Photo</button>
+              <small class="muted q-photo-size">${img.startsWith('data:') ? 'Uploaded · ~' + Math.round(img.length * 0.75 / 1024) + ' KB' : 'Linked image URL'}</small></div>` : ''}
+            <small class="muted">Photos are resized automatically so they load fast on every phone.</small>
+          </div>
+        </div>
+      </div>`;
+  }
+
   function renderEditor() {
     const quiz = S.editing;
     if (!quiz) { S.screen = 'studio'; return render(); }
@@ -666,6 +704,7 @@
       <div class="q-item ${i === S.selectedQ ? 'active' : ''}" data-select-q="${i}">
         <span class="q-num">${i + 1}</span>
         <span class="q-title">${esc(item.text) || '<i>Untitled question</i>'}</span>
+        ${Store.normalizeImage(item.image) ? '<span class="q-photo-badge" title="Has a question photo" aria-label="Has a question photo">🖼️</span>' : ''}
         <span class="q-type">${item.type === 'tf' ? 'T/F' : 'MC'}</span>
         <span class="q-item-actions">
           <button class="mini-btn" data-move-up="${i}" ${i === 0 ? 'disabled' : ''} title="Move up">▲</button>
@@ -735,6 +774,7 @@
               </div>
             </div>
             <textarea class="input q-text" id="q-text" maxlength="200" placeholder="Type your question here…">${esc(q.text)}</textarea>
+            ${questionPhotoHtml(q)}
             ${answersHtml}
             <div class="settings-row">
               <div class="field">
@@ -763,7 +803,44 @@
       $$('[data-opt]').forEach((inp) => inp.addEventListener('input', () => { q.options[Number(inp.dataset.opt)] = inp.value; }));
       $('#q-time').addEventListener('change', (e) => { q.timeLimit = Number(e.target.value); });
       $('#q-points').addEventListener('change', (e) => { q.pointsMode = e.target.value === 'double' ? 'double' : 'standard'; });
+      const photoFile = $('#q-photo-file');
+      if (photoFile) photoFile.addEventListener('change', async () => {
+        const file = photoFile.files && photoFile.files[0];
+        if (!file) return;
+        const target = q;
+        try {
+          toast('Preparing photo…');
+          let data = await BG.compressImageFile(file, 960, 0.76, 240000);
+          if (data.length > 240000) data = await BG.compressImageFile(file, 720, 0.7, 240000);
+          target.image = data;
+          toast('Question photo added! (~' + Math.round(data.length * 0.75 / 1024) + ' KB)', 'success');
+        } catch (err) {
+          toast(err.message || 'Could not use that image.', 'error');
+        }
+        if (S.screen === 'editor') render();
+      });
+      const photoUrl = $('#q-photo-url');
+      if (photoUrl) photoUrl.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); applyQuestionPhotoUrl(); }
+      });
+      const preview = $('#q-photo-preview img');
+      if (preview) preview.addEventListener('error', () => {
+        preview.parentNode.classList.add('broken');
+        preview.replaceWith(Object.assign(document.createElement('span'), { className: 'muted', textContent: 'Could not load this image' }));
+      });
     }
+  }
+
+  function applyQuestionPhotoUrl() {
+    const input = $('#q-photo-url');
+    const q = S.editing && S.editing.questions[S.selectedQ];
+    if (!input || !q) return;
+    const url = input.value.trim();
+    if (!url) { toast('Paste an image URL first.', 'error'); return; }
+    if (!/^https?:\/\/[^\s"'<>]+$/i.test(url) || url.length > 2048) { toast('Enter a full image URL starting with http:// or https://', 'error'); return; }
+    q.image = url;
+    toast('Question photo added!', 'success');
+    render();
   }
 
   function saveEditing() {
@@ -906,16 +983,32 @@
     }).join('');
   }
 
+  function safeQuestionImage(q) {
+    return q && typeof q.image === 'string' ? Store.normalizeImage(q.image) : '';
+  }
+
+  function questionImageHtml(q, cls) {
+    const src = safeQuestionImage(q);
+    if (!src) return '';
+    return `<div class="q-image ${cls}"><img src="${esc(src)}" alt="Question photo" decoding="async" /></div>`;
+  }
+
+  function bindQuestionImageErrors() {
+    $$('.q-image img').forEach((img) => img.addEventListener('error', () => { img.parentNode.style.display = 'none'; }));
+  }
+
   function renderHostQuestion(st) {
     const q = st.question;
+    const hasImg = !!safeQuestionImage(q);
     app.innerHTML = `
-      <section class="q-host">
+      <section class="q-host ${hasImg ? 'has-image' : ''}">
         <div class="q-meta">
           <span class="chip">Question ${st.questionNumber} / ${st.totalQuestions}</span>
           <span class="chip">${q.type === 'tf' ? 'True / False' : 'Multiple Choice'}</span>
           ${q.pointsMode === 'double' ? '<span class="chip double">⭐ Double Points</span>' : '<span class="chip">Standard points</span>'}
         </div>
         <div class="q-title-box">${esc(q.text)}</div>
+        ${questionImageHtml(q, 'q-image-host')}
         <div class="timer-row">
           <div class="timer-circle" id="timer-num">${q.timeLimit}</div>
           <div class="timer-bar"><div class="timer-fill" id="timer-fill"></div></div>
@@ -924,11 +1017,13 @@
         </div>
         <div class="tiles ${q.type === 'tf' ? 'tf' : ''}">${tilesHtml(q)}</div>
       </section>`;
+    bindQuestionImageErrors();
     tick();
   }
 
   function renderHostReveal(st) {
     const q = st.question;
+    const hasImg = !!safeQuestionImage(q);
     const r = st.results || { distribution: q.options.map(() => 0), correctIndex: q.correctIndex, noAnswer: 0 };
     const max = Math.max(1, ...r.distribution);
     const bars = q.options.map((text, i) => `
@@ -938,19 +1033,23 @@
         <div class="bar-shape">${optionShape(q.type, i)}${i === r.correctIndex ? ' ✔' : ''}</div>
       </div>`).join('');
     app.innerHTML = `
-      <section class="q-host">
+      <section class="q-host ${hasImg ? 'has-image reveal-image' : ''}">
         <div class="q-meta">
           <span class="chip">Question ${st.questionNumber} / ${st.totalQuestions}</span>
           <span class="chip">Correct answer: <b>${esc(q.options[r.correctIndex])}</b></span>
         </div>
         <div class="q-title-box">${esc(q.text)}</div>
-        <div class="glass">
+        <div class="reveal-media">
+          ${questionImageHtml(q, 'q-image-reveal')}
+          <div class="glass reveal-chart">
           <div class="chart">${bars}</div>
           <div class="center muted">${r.totalAnswers} answer${r.totalAnswers === 1 ? '' : 's'}${r.noAnswer ? ' · ' + r.noAnswer + ' no answer' : ''}</div>
+          </div>
         </div>
         <div class="tiles ${q.type === 'tf' ? 'tf' : ''}">${tilesHtml(q, { reveal: true, correctIndex: r.correctIndex })}</div>
         <div class="lb-actions"><button class="btn btn-primary btn-lg" data-action="host-next">Leaderboard ➜</button></div>
       </section>`;
+    bindQuestionImageErrors();
     // Animate bars upward on the next frame (timeout fallback for background tabs where rAF is paused)
     const growBars = () => $$('.bar').forEach((b) => { b.style.height = Math.max(4, Math.round(Number(b.dataset.barH) * 1.5)) + 'px'; });
     requestAnimationFrame(() => setTimeout(growBars, 60));
@@ -1053,7 +1152,7 @@
       default: html = renderPlayerLobby(st);
     }
     app.innerHTML = playerBanner(st) + html;
-    if (st.state === 'question') tick();
+    if (st.state === 'question') { bindQuestionImageErrors(); tick(); }
   }
 
   function renderGetReadyWrap(st) {
@@ -1094,6 +1193,7 @@
         </section>`;
     }
     const count = q.optionCount || (q.options ? q.options.length : 4);
+    const hasImg = !!safeQuestionImage(q);
     const buttons = [];
     for (let i = 0; i < count; i++) {
       const text = q.type === 'tf' ? (q.options ? q.options[i] : (i === 0 ? 'True' : 'False')) : (q.optionTexts ? q.optionTexts[i] : '');
@@ -1102,7 +1202,7 @@
       </button>`);
     }
     return `
-      <section class="player-q">
+      <section class="player-q ${hasImg ? 'has-image' : ''}">
         <div class="row-between" style="font-weight:800">
           <span>Question ${st.questionNumber} / ${st.totalQuestions}</span>
           ${q.pointsMode === 'double' ? '<span class="streak-badge">⭐ Double Points</span>' : ''}
@@ -1110,6 +1210,7 @@
         </div>
         <div class="player-timer"><div class="timer-fill" id="timer-fill"></div></div>
         ${q.text ? `<div class="player-q-text">${esc(q.text)}</div>` : '<div class="center muted">👀 Look at the host screen!</div>'}
+        ${questionImageHtml(q, 'q-image-player')}
         <div class="player-tiles ${q.type === 'tf' ? 'tf' : ''} ${count === 2 ? 'two' : ''}">${buttons.join('')}</div>
       </section>`;
   }
@@ -1262,8 +1363,7 @@
         copy.title = (q.title + ' (Copy)').slice(0, 60);
         copy.starter = false;
         S.quizzes.splice(S.quizzes.indexOf(q) + 1, 0, copy);
-        saveQuizzes();
-        toast('Quiz duplicated!', 'success');
+        if (saveQuizzes()) toast('Quiz duplicated!', 'success');
         render();
         break;
       }
@@ -1323,6 +1423,12 @@
         const q = S.editing.questions[S.selectedQ];
         if (q.options.length < 4) q.options.push('');
         render();
+        break;
+      }
+      case 'q-photo-url': applyQuestionPhotoUrl(); break;
+      case 'q-photo-remove': {
+        const q = S.editing && S.editing.questions[S.selectedQ];
+        if (q) { q.image = ''; toast('Question photo removed.'); render(); }
         break;
       }
       case 'set-type-mc': {

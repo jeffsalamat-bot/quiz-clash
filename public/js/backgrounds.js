@@ -50,7 +50,8 @@
   }
 
   /** Resize + compress an uploaded image with canvas; returns a JPEG data URL. */
-  function compressImageFile(file, maxDim, quality) {
+  function compressImageFile(file, maxDim, quality, targetLength) {
+    targetLength = targetLength || 600000;
     maxDim = maxDim || 1600;
     quality = quality || 0.78;
     return new Promise((resolve, reject) => {
@@ -76,7 +77,7 @@
           let q = quality;
           let data = canvas.toDataURL('image/jpeg', q);
           // keep under ~600KB of base64 to stay fast over sockets
-          while (data.length > 600000 && q > 0.4) {
+          while (data.length > targetLength && q > 0.4) {
             q -= 0.1;
             data = canvas.toDataURL('image/jpeg', q);
           }

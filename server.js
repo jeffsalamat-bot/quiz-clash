@@ -13,7 +13,7 @@ function createApp(options = {}) {
   const app = express();
   const server = http.createServer(app);
   const io = new Server(server, {
-    maxHttpBufferSize: 2e6,
+    maxHttpBufferSize: 10 * 1024 * 1024, // 10 MB: quizzes may include many compressed question photos
     pingTimeout: 30000,
     pingInterval: 10000,
   });
