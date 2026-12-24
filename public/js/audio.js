@@ -16,10 +16,13 @@
     funk: { name: '80s Game Show Funk', bpm: 118, swing: 0 },
     lightning: { name: 'Lightning Round', bpm: 150, swing: 0 },
     chill: { name: 'Chill Celebration', bpm: 84, swing: 0.12 },
+    xmas_bells: { name: 'Bethlehem Bells', bpm: 116, swing: 0 },
+    xmas_nativity: { name: 'Star of Bethlehem', bpm: 92, swing: 0 },
+    xmas_jingle: { name: 'Jingle Trivia Rush', bpm: 128, swing: 0 },
     off: { name: 'Off', bpm: 100, swing: 0 },
   };
   // Real playable tracks (everything except the 'auto' mode and 'off').
-  const PLAYABLE = ['lobby', 'frenzy', 'thinking', 'suspense', 'funk', 'lightning', 'chill'];
+  const PLAYABLE = ['lobby', 'frenzy', 'thinking', 'suspense', 'funk', 'lightning', 'chill', 'xmas_bells', 'xmas_nativity', 'xmas_jingle'];
 
   const midi = (n) => 440 * Math.pow(2, (n - 69) / 12);
 
@@ -214,6 +217,9 @@
         else if (name === 'thinking') bpm *= 1.08; // gentle urgency
         else if (name === 'suspense') bpm *= 1.15; // faster pulse
         else if (name === 'lightning') bpm *= 1.25; // countdown rush
+        else if (name === 'xmas_bells') bpm *= 1.08; // gentle urgency
+        else if (name === 'xmas_nativity') bpm *= 1.06; // slight lift
+        else if (name === 'xmas_jingle') bpm *= 1.22; // holiday countdown rush
       }
       return 60 / bpm / 4; // 16th notes
     }
@@ -305,6 +311,9 @@
       if (track === 'suspense') return this._suspenseStep(step, time, dur);
       if (track === 'funk') return this._funkStep(step, time, dur);
       if (track === 'lightning') return this._lightningStep(step, time, dur);
+      if (track === 'xmas_bells') return this._xmasBellsStep(step, time, dur);
+      if (track === 'xmas_nativity') return this._xmasNativityStep(step, time, dur);
+      if (track === 'xmas_jingle') return this._xmasJingleStep(step, time, dur);
     }
 
     // woodblock / rimshot "tick" - short, pitched click
@@ -492,6 +501,165 @@
       this._tone(midi(n + 12), time, dur * 0.5, { type: 'triangle', gain: 0.025 });
       // bright accent chord on the downbeat of each bar
       if (s === 0) this._brass(time, prog.arp.map((x) => x + 12), dur * 2, 0.03);
+    }
+
+    // ---------- Christmas instruments ----------
+    // celesta / music-box bell: pure sine with a soft octave shimmer
+    _celesta(time, note, dur, gain = 0.1) {
+      const f = midi(note);
+      this._tone(f, time, dur, { type: 'sine', gain, attack: 0.002 });
+      this._tone(f * 2, time, dur * 0.45, { type: 'sine', gain: gain * 0.25, attack: 0.001 });
+      this._tone(f * 4, time, Math.min(dur, 0.08), { type: 'sine', gain: gain * 0.08, attack: 0.001 });
+    }
+
+    // plucked harp: mellow triangle with a quickly fading octave
+    _harp(time, note, dur, gain = 0.07) {
+      const f = midi(note);
+      this._tone(f, time, dur, { type: 'triangle', gain, attack: 0.004, filter: 3200, filterTo: 900 });
+      this._tone(f * 2, time, dur * 0.3, { type: 'sine', gain: gain * 0.18, attack: 0.002 });
+    }
+
+    // glockenspiel: bright bell with a strong octave and a short high partial
+    _glock(time, note, dur, gain = 0.06) {
+      const f = midi(note);
+      this._tone(f, time, dur, { type: 'sine', gain, attack: 0.002 });
+      this._tone(f * 2, time, dur * 0.6, { type: 'sine', gain: gain * 0.35, attack: 0.001 });
+      this._tone(f * 3.01, time, dur * 0.25, { type: 'sine', gain: gain * 0.08, attack: 0.001 });
+    }
+
+    // sleigh bells: cluster of tiny bright, high-passed noise jingles
+    _sleigh(time, gain = 0.05, shakes = 3) {
+      for (let i = 0; i < shakes; i++) {
+        this._noise(time + i * 0.022, 0.05 + i * 0.01, { filter: 7500 + i * 1200, gain: gain * (1 - i * 0.22) });
+      }
+    }
+
+    // Bethlehem Bells (~116 BPM): joyful carol groove - celesta melody, sleigh bells, warm pads, bouncy bass
+    _xmasBellsStep(step, time, dur) {
+      const bar = Math.floor(step / 16);
+      const s = step % 16;
+      const prog = [
+        { root: 36, pad: [60, 64, 67] }, // C
+        { root: 36, pad: [60, 64, 67] }, // C
+        { root: 41, pad: [60, 65, 69] }, // F
+        { root: 43, pad: [59, 62, 67] }, // G
+      ][bar];
+      // warm festive pad, swelling gently across each bar
+      if (s === 0) {
+        prog.pad.forEach((n) => {
+          this._tone(midi(n), time, dur * 15, { type: 'triangle', gain: 0.035, attack: 0.25 });
+          this._tone(midi(n + 12), time, dur * 15, { type: 'sine', gain: 0.018, attack: 0.4 });
+        });
+      }
+      // light kick on 1 and 3, soft clap on 2 and 4
+      if (s === 0 || s === 8) this._kick(time, 0.45);
+      if (s === 4 || s === 12) this._clap(time, 0.1);
+      // sleigh-bell shaker on the eighth-note off-beats (every eighth when the clock is urgent)
+      if (s % 4 === 2) this._sleigh(time, 0.045);
+      else if (this.speedUp && s % 2 === 1) this._sleigh(time, 0.025, 2);
+      // bouncy major-key bass: root, fifth, octave
+      const bass = { 0: [0, 3], 3: [7, 1.5], 4: [12, 2], 6: [7, 1.5], 8: [0, 3], 11: [7, 1.5], 12: [12, 2], 14: [7, 1.5] };
+      if (bass[s] !== undefined) {
+        const [iv, len] = bass[s];
+        this._tone(midi(prog.root + iv), time, dur * len, { type: 'triangle', gain: 0.22, attack: 0.004 });
+      }
+      // celesta carol melody: descending "Joy to the World" scale, answered by a "Hark!" fanfare figure
+      const melodies = [
+        { 0: [72, 6], 6: [71, 2], 8: [69, 4], 12: [67, 4] },
+        { 0: [65, 3], 3: [64, 3], 6: [62, 2], 8: [60, 6], 14: [67, 2] },
+        { 0: [72, 2], 2: [72, 2], 4: [72, 3], 8: [69, 3], 11: [71, 1], 12: [72, 3], 15: [74, 1] },
+        { 0: [76, 3], 3: [74, 1], 4: [72, 3], 7: [71, 1], 8: [72, 4], 12: [67, 4] },
+      ];
+      const mel = melodies[bar];
+      if (mel[s] !== undefined) {
+        const [n, len] = mel[s];
+        this._celesta(time, n, dur * len * 0.95, 0.11);
+        if (bar >= 2) this._celesta(time, n - 12, dur * len * 0.6, 0.035); // harmony shimmer on the fanfare
+      }
+      // bright bell sparkle at the top of bars 2 and 4
+      if ((bar === 1 || bar === 3) && s === 0) this._chime(time, 91, dur * 6, 0.03);
+    }
+
+    // Star of Bethlehem (~92 BPM): warm Nativity underscore - harp arpeggios, glockenspiel, pads, soft pulse
+    _xmasNativityStep(step, time, dur) {
+      const bar = Math.floor(step / 16);
+      const s = step % 16;
+      const prog = [
+        { root: 36, chord: [60, 64, 67], arp: [60, 64, 67, 72, 76] }, // C
+        { root: 43, chord: [59, 62, 67], arp: [59, 62, 67, 71, 74] }, // G
+        { root: 45, chord: [57, 60, 64], arp: [57, 60, 64, 69, 72] }, // Am
+        { root: 41, chord: [57, 60, 65], arp: [57, 60, 65, 69, 72] }, // F
+      ][bar];
+      // warm pad chord held across the bar
+      if (s === 0) {
+        prog.chord.forEach((n) => {
+          this._tone(midi(n), time, dur * 16, { type: 'sine', gain: 0.05, attack: 0.6 });
+          this._tone(midi(n - 12), time, dur * 16, { type: 'triangle', gain: 0.025, attack: 0.8, filter: 900 });
+        });
+      }
+      // soft, steady pulse: gentle low root on each beat, fifth on the off-beats when lifted
+      if (s % 4 === 0) this._tone(midi(prog.root - 12), time, dur * 3.2, { type: 'sine', gain: 0.2, attack: 0.02 });
+      if (this.speedUp && s % 4 === 2) this._tone(midi(prog.root - 5), time, dur * 1.6, { type: 'sine', gain: 0.1, attack: 0.02 });
+      // gentle harp arpeggio rolling up and back down through the chord
+      const roll = [0, 1, 2, 3, 4, 3, 2, 1];
+      if (s % 2 === 0) this._harp(time, prog.arp[roll[(s / 2) % 8]], dur * 3, 0.065);
+      // glockenspiel melody: "O Come, All Ye Faithful" opening, then a "Silent Night" style phrase
+      const melodies = [
+        { 0: [67, 4], 4: [67, 4], 8: [62, 4], 12: [67, 2], 14: [69, 2] },
+        { 0: [62, 8], 8: [69, 4], 12: [69, 2], 14: [71, 2] },
+        { 0: [67, 6], 6: [69, 2], 8: [67, 4], 12: [64, 8] },
+        { 0: [67, 6], 6: [69, 2], 8: [67, 4], 12: [64, 4] },
+      ];
+      const mel = melodies[bar];
+      if (mel[s] !== undefined) {
+        const [n, len] = mel[s];
+        this._glock(time, n + 12, dur * len * 0.9, 0.055);
+      }
+      // shimmering chime accents
+      const shimmer = [{ 10: 88 }, { 6: 86 }, { 2: 84, 12: 88 }, { 6: 89, 14: 84 }][bar];
+      if (shimmer[s] !== undefined) this._chime(time, shimmer[s], dur * 6, 0.03);
+      if (bar === 3 && s === 14) this._sleigh(time, 0.018, 2); // faint sleigh bells leading back to the loop
+    }
+
+    // Jingle Trivia Rush (~128 BPM): playful holiday countdown - sleigh-bell rhythm, punchy bass, bell melody
+    _xmasJingleStep(step, time, dur) {
+      const bar = Math.floor(step / 16);
+      const s = step % 16;
+      const prog = [
+        { root: 36, chord: [64, 67, 72] }, // C
+        { root: 36, chord: [64, 67, 72] }, // C
+        { root: 41, chord: [65, 69, 72] }, // F
+        { root: 43, chord: [62, 67, 71] }, // G
+      ][bar];
+      // bouncy beat: kick on 1 and 3, snare/clap on 2 and 4, extra kick pickup when rushing
+      if (s === 0 || s === 8) this._kick(time, 0.6);
+      if (this.speedUp && (s === 6 || s === 14)) this._kick(time, 0.32);
+      if (s === 4 || s === 12) { this._snare(time, 0.16); this._clap(time, 0.1); }
+      // crisp sleigh-bell rhythm on every eighth, sixteenths in the rush
+      if (s % 2 === 0) this._sleigh(time, s % 4 === 0 ? 0.05 : 0.038, 2);
+      else if (this.speedUp) this._sleigh(time, 0.022, 1);
+      // punchy upbeat bass: root / octave bounce
+      const bass = { 0: 0, 2: 12, 4: 0, 6: 7, 8: 0, 10: 12, 12: 7, 14: 12 };
+      if (bass[s] !== undefined) {
+        this._tone(midi(prog.root + bass[s]), time, dur * 1.5, { type: 'sawtooth', gain: 0.17, attack: 0.003, filter: 1100, filterTo: 350 });
+      }
+      // cheerful bell melody: "Jingle Bells" chorus, answered by a "Deck the Halls" run
+      const melodies = [
+        { 0: [76, 2], 2: [76, 2], 4: [76, 4], 8: [76, 2], 10: [76, 2], 12: [76, 4] },
+        { 0: [76, 2], 2: [79, 2], 4: [72, 3], 7: [74, 1], 8: [76, 6], 14: [74, 2] },
+        { 0: [79, 3], 3: [77, 1], 4: [76, 2], 6: [74, 2], 8: [72, 2], 10: [74, 2], 12: [76, 2], 14: [72, 2] },
+        { 0: [74, 2], 2: [76, 2], 4: [77, 2], 6: [74, 2], 8: [76, 3], 11: [74, 1], 12: [74, 2], 14: [71, 2] },
+      ];
+      const mel = melodies[bar];
+      if (mel[s] !== undefined) {
+        const [n, len] = mel[s];
+        const lift = this.speedUp && bar >= 2 ? 12 : 0;
+        this._celesta(time, n + lift, dur * len * 0.9, 0.1);
+      }
+      // chord stabs on the off-beats keep the game-show bounce
+      if (s === 6 || s === 14) this._chord(prog.chord, time, dur * 1.2, { type: 'square', gain: 0.03, filter: 2400 });
+      // countdown fill at the end of the loop
+      if (bar === 3 && s >= 13 && s % 2 === 1) this._snare(time, 0.06 + (s - 12) * 0.015);
     }
 
     // Lobby Groove: bouncy bassline + stabs, C - Am - F - G progression
